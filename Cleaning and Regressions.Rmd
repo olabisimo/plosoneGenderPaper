@@ -1,0 +1,382 @@
+---
+title: "Untitled"
+author: "Michael Ogundipe"
+date: "2025-07-25"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+library(tidyverse)
+library(tidymodels)
+library(ggplot2)
+library(corrplot)
+library(ggthemes)
+library(stargazer)
+library(naniar)
+tidymodels_prefer()
+```
+
+```{r}
+setwd("C:/Users/Mikinaldo/Documents/MSU projects/")
+
+
+ppactivity <- read.csv("Post Planting Wave 5/Household/sect4b_plantingw5.csv")
+pproster <- read.csv("Post Planting Wave 5/Household/sect1_plantingw5.csv")
+phroster <- read.csv("Post Harvest Wave 5/Household/sect1_harvestw5.csv")
+phconsumption <- read.csv("Post Harvest Wave 5/Household/sect5c_harvestw5.csv")
+phhousing <- read.csv("Post Harvest Wave 5/Household/sect9_harvestw5.csv")
+phland <- read.csv("Post Harvest Wave 5/Agriculture/secta1_harvestw5.csv")
+phagcapital <- read.csv("Post Harvest Wave 5/Agriculture/secta4_harvestw5.csv")
+ppinfrastructure <- read.csv("Post Planting Wave 5/Community/sectc5_plantingw5.csv")
+ppcommunity <- read.csv("Post Planting Wave 5/Community/sectc6_plantingw5.csv")
+pheducation <- read.csv("Post Harvest Wave 5/Household/sect2_harvestw5.csv")
+```
+
+```{r}
+nrow(ppactivity)
+nrow(pproster)
+nrow(phroster)
+```
+#Selecting Relevant Variables from each data
+```{r}
+pproster_select <- pproster %>% 
+  select(zone, state, ea, hhid,	indiv, s1q2, s1q6, s1q16)
+
+ppactivity_select <- ppactivity %>% 
+  select(zone, state, lga, sector, ea, hhid, indiv, Sec4b_labor_activity__id, s4bq1)
+
+phhousing_select <- phhousing %>% 
+  select(ea, hhid, s9q3)
+
+phland_select <- phland %>% 
+  select(ea, hhid, plotid)
+
+phagcapital_select <- phagcapital %>% 
+  select(ea, hhid, item_cd, sa4q1)
+
+pheducation_select <- pheducation %>% 
+  select(ea, hhid, indiv, s2q6, s2q10)
+
+ppcommunity_select <- ppcommunity %>% 
+  select(ea, group_cd, c6q1)
+
+```
+
+
+
+```{r}
+nrow(pproster_select)
+nrow(ppactivity_select)
+nrow(phhousing_select)
+nrow(phland_select)
+nrow(phagcapital_select)
+nrow(pheducation_select)
+nrow(ppcommunity_select)
+```
+
+```{r}
+phland_select <- phland_select %>% 
+  group_by(hhid) %>% 
+  arrange(plotid) %>% 
+  slice(1) %>% 
+  ungroup()
+```
+
+
+```{r}
+phagcapital_select <- phagcapital_select %>% 
+  group_by(hhid) %>% 
+  arrange(sa4q1) %>% 
+  slice(1) %>% 
+  ungroup()
+```
+
+```{r}
+ppcommunity_select <- ppcommunity_select %>% 
+  group_by(ea) %>% 
+  arrange(c6q1) %>% 
+  slice(1) %>%
+  ungroup()
+```
+
+
+
+```{r}
+merged_data <- ppactivity_select %>% 
+  left_join(pproster_select,
+            select(ea, hhid, indiv, s1q2, s1q6, s1q16),
+            by = c("ea", "hhid", "indiv"))
+  
+merged_data <- merged_data %>% 
+  filter(s4bq1 == "1. YES")
+
+merged_data <- merged_data %>% 
+  left_join(pheducation_select, by = c("ea", "hhid", "indiv"))
+
+merged_data <- merged_data %>% 
+  left_join(phhousing_select, by = c("ea", "hhid"))
+
+merged_data <- merged_data %>% 
+  left_join(phland_select, by = c("ea", "hhid"))
+
+merged_data <- merged_data %>% 
+  left_join(ppcommunity_select, by = c("ea"))
+
+merged_data <- merged_data %>% 
+  left_join(phagcapital_select, by = c("hhid"))
+
+merged_data <- merged_data %>% 
+  select(-ea.y, -zone.y, -state.y, -item_cd, -group_cd, -s2q10) %>% 
+  rename(zone = zone.x,
+         state = state.x,
+         ea = ea.x)
+
+nrow(merged_data)
+```
+
+```{r}
+merged_data <- merged_data %>%
+  mutate(across(where(is.character), ~na_if(., ""))) %>%
+  mutate(plotid = if_else(is.na(plotid), 0, plotid)) %>% 
+  mutate(c6q1 = if_else(is.na(c6q1), "0", c6q1)) %>% 
+  mutate(c6q1 = if_else(c6q1 == "1. YES", "1", c6q1)) %>% 
+  mutate(c6q1 = if_else(c6q1 == "2. NO", "1", c6q1)) %>% 
+  mutate(sa4q1 = if_else(is.na(sa4q1), "0", sa4q1)) %>% 
+  mutate(sa4q1 = if_else(sa4q1 == "1. YES", "1", sa4q1)) %>% 
+  mutate(sa4q1 = if_else(sa4q1 == "2. NO", "1", sa4q1)) %>% 
+  mutate(plotid = if_else(plotid == 2, 1, plotid)) %>% 
+  mutate(plotid = if_else(plotid == 3, 1, plotid)) %>% 
+  mutate(plotid = if_else(plotid == 4, 1, plotid)) %>% 
+  mutate(plotid = if_else(plotid == 5, 1, plotid))
+```
+
+
+```{r}
+vis_miss(merged_data)
+```
+
+```{r}
+merged_drop <- merged_data %>% 
+  drop_na()
+
+nrow(merged_drop)
+```
+
+```{r}
+merged_drop <- merged_drop %>% 
+  mutate(farmer = if_else(Sec4b_labor_activity__id == "1. Farmer (on your own or on your family farm)", 1, 0)) %>% 
+  mutate(retail = if_else(Sec4b_labor_activity__id == "10. Sales / retail trade (street vendor)", 1, 0)) %>% 
+  mutate(wholesale = if_else(Sec4b_labor_activity__id == "9. Sales / wholesale trade / shop-keeper (warehouse)", 1, 0))
+
+nrow(merged_drop)
+```
+
+
+#### Overall Farmer Logit Regression ###
+```{r}
+fmodel <- glm(
+  farmer ~ 
+    factor(s1q16) +         # Marital Status (dummy)
+    s1q6 +                  # Age (numeric)
+    factor(s1q2) +          # Sex (dummy)
+    factor(s2q6) +          # Ever attended school (dummy)
+    factor(plotid) +        # Plot ID (numeric or as.factor() if you want dummies)
+    factor(zone) +          # Region (dummy)
+    factor(sector) +        # Zone (dummy)
+    factor(s9q3) +          # Household own/rent/stay free (dummy)
+    factor(sa4q1) +         # Household owns item (dummy)
+    factor(c6q1),           # [GROUP] exists in community (dummy)
+  data = merged_drop,
+  family = binomial
+)
+
+summary(fmodel)
+
+stargazer(fmodel, type = "latex", out = "overall_farmer_results.tex", summary = FALSE)
+```
+
+#### Overall Retail Logit Regression ###
+```{r}
+rmodel <- glm(
+  retail ~ 
+    factor(s1q16) +         # Marital Status (dummy)
+    s1q6 +                  # Age (numeric)
+    factor(s1q2) +          # Sex (dummy)
+    factor(s2q6) +          # Ever attended school (dummy)
+    factor(plotid) +                # Plot ID (numeric or as.factor() if you want dummies)
+    factor(zone) +        # Region (dummy)
+    factor(sector) +          # Zone (dummy)
+    factor(s9q3) +          # Household own/rent/stay free (dummy)
+    factor(sa4q1) +         # Household owns item (dummy)
+    factor(c6q1),           # [GROUP] exists in community (dummy)
+  data = merged_drop,
+  family = binomial
+)
+
+summary(rmodel)
+
+stargazer(rmodel, type = "latex", out = "overall_retail_results.tex", summary = FALSE)
+```
+
+#### Overall Wholesale Logit Regression ###
+```{r}
+wmodel <- glm(
+  wholesale ~ 
+    factor(s1q16) +         # Marital Status (dummy)
+    s1q6 +                  # Age (numeric)
+    factor(s1q2) +          # Sex (dummy)
+    factor(s2q6) +          # Ever attended school (dummy)
+    factor(plotid) +        # Plot ID (dummy)
+    factor(zone) +          # Region (dummy)
+    factor(sector) +          # Zone (dummy)
+    factor(s9q3) +          # Household own/rent/stay free (dummy)
+    factor(sa4q1) +         # Household owns item (dummy)
+    factor(c6q1),           # [GROUP] exists in community (dummy)
+  data = merged_drop,
+  family = binomial
+)
+
+summary(wmodel)
+
+stargazer(wmodel, type = "latex", out = "overall_wholesale_results.tex", summary = FALSE)
+stargazer(model, rmodel, wmodel, type = "latex", out = "overall_wholesale_results.tex", summary = FALSE)
+```
+
+```{r}
+merged_female <- merged_drop %>% 
+  filter(s1q2 == "2. FEMALE") %>% 
+  mutate(
+    region = case_when(
+      zone %in% c("2. North East", "3. North West") ~ "Core North",
+      zone %in% c("4. South East", "5. South South") ~ "Core South",
+      zone %in% c("1. North Central") ~ "North Central",
+      zone %in% c("6. South West") ~ "South West",
+      TRUE ~ NA_character_
+    ))
+```
+
+
+### Female Farming 
+```{r}
+model <- glm(
+  farmer ~ 
+    factor(s1q16) +         # Marital Status (dummy)
+    s1q6 +                  # Age (numeric)
+    factor(s2q6) +          # Ever attended school (dummy)
+    factor(plotid) +        # Plot ID (dummy)
+    factor(zone) +          # Zone (dummy)
+    factor(sector) +        # Sector (dummy)
+    factor(s9q3) +          # Household own/rent/stay free (dummy)
+    factor(sa4q1) +         # Household owns item (dummy)
+    factor(c6q1),           # [GROUP] exists in community (dummy)
+  data = merged_female,
+  family = binomial
+)
+
+summary(model)
+
+stargazer(model, type = "latex", out = "female_farming_results.tex", summary = FALSE)
+```
+
+
+### Female Farming Core North
+```{r}
+merged_corenorth <- merged_female %>% 
+  filter(region == "Core North")
+
+
+model <- glm(
+  farmer ~ 
+    factor(s1q16) +         # Marital Status (dummy)
+    s1q6 +                  # Age (numeric)
+    factor(s2q6) +          # Ever attended school (dummy)
+    factor(plotid) +        # Plot ID (dummy)
+    factor(sector) +        # Sector (dummy)
+    factor(s9q3) +          # Household own/rent/stay free (dummy)
+    factor(sa4q1) +         # Household owns item (dummy)
+    factor(c6q1),           # [GROUP] exists in community (dummy)
+  data = merged_corenorth,
+  family = binomial
+)
+
+summary(model)
+
+stargazer(model, type = "latex", out = "female_farming_CN_results.tex", summary = FALSE)
+```
+
+
+### Female Farming Core South 
+```{r}
+merged_coresouth <- merged_female %>% 
+  filter(region == "Core South")
+
+
+model <- glm(
+  farmer ~ 
+    factor(s1q16) +         # Marital Status (dummy)
+    s1q6 +                  # Age (numeric)
+    factor(s2q6) +          # Ever attended school (dummy)
+    factor(plotid) +        # Plot ID (dummy)
+    factor(sector) +        # Sector (dummy)
+    factor(s9q3) +          # Household own/rent/stay free (dummy)
+    factor(sa4q1) +         # Household owns item (dummy)
+    factor(c6q1),           # [GROUP] exists in community (dummy)
+  data = merged_coresouth,
+  family = binomial
+)
+
+summary(model)
+
+stargazer(model, type = "latex", out = "female_farming_CS_results.tex", summary = FALSE)
+```
+
+
+### Female Farming North Central
+```{r}
+merged_northcentral <- merged_female %>% 
+  filter(region == "North Central")
+
+
+model <- glm(
+  farmer ~ 
+    factor(s1q16) +         # Marital Status (dummy)
+    s1q6 +                  # Age (numeric)
+    factor(s2q6) +          # Ever attended school (dummy)
+    factor(plotid) +        # Plot ID (dummy)
+    factor(sector) +        # Sector (dummy)
+    factor(s9q3) +          # Household own/rent/stay free (dummy)
+    factor(sa4q1) +         # Household owns item (dummy)
+    factor(c6q1),           # [GROUP] exists in community (dummy)
+  data = merged_northcentral,
+  family = binomial
+)
+
+summary(model)
+
+stargazer(model, type = "latex", out = "female_farming_NC_results.tex", summary = FALSE)
+```
+
+
+### Female Farming South West
+```{r}
+merged_southwest <- merged_female %>% 
+  filter(region == "South West")
+
+model <- glm(
+  farmer ~ 
+    factor(s1q16) +         # Marital Status (dummy)
+    s1q6 +                  # Age (numeric)
+    factor(s2q6) +          # Ever attended school (dummy)
+    factor(plotid) +        # Plot ID (dummy)
+    factor(sector) +        # Sector (dummy)
+    factor(s9q3) +          # Household own/rent/stay free (dummy)
+    factor(sa4q1) +         # Household owns item (dummy)
+    factor(c6q1),           # [GROUP] exists in community (dummy)
+  data = merged_southwest,
+  family = binomial
+)
+
+summary(model)
+
+stargazer(model, type = "latex", out = "female_farming_SW_results.tex", summary = FALSE)
+```
